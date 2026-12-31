@@ -1,10 +1,11 @@
 import asyncio
+from typing import Any, BinaryIO
+
 import boto3
 from botocore.exceptions import BotoCoreError, ClientError
-from typing import BinaryIO
 
-from src.domain.ports.storage import StoragePort
 from src.domain.exceptions import StorageError
+from src.domain.ports.storage import StoragePort
 from src.infrastructure.config.settings import Settings
 
 
@@ -14,9 +15,7 @@ class S3StorageAdapter(StoragePort):
         if not self._bucket_name:
             raise StorageError("S3 bucket name is not configured. Please set the AWS_S3_BUCKET environment variable.")
         
-        client_kwargs = {
-            "region_name": settings.aws.region
-        }
+        client_kwargs: dict[str, Any] = {"region_name": settings.aws.region}
         if settings.aws.access_key_id:
             client_kwargs["aws_access_key_id"] = settings.aws.access_key_id
         if settings.aws.secret_access_key:
@@ -43,3 +42,13 @@ class S3StorageAdapter(StoragePort):
             return f"s3://{self._bucket_name}/{key}"
         except (BotoCoreError, ClientError) as e:
             raise StorageError(f"S3 upload failed for key '{key}': {e}") from e
+
+    async def delete(self, key: str) -> None:
+        try:
+            await asyncio.to_thread(
+                self._s3_client.delete_object,
+                Bucket=self._bucket_name,
+                Key=key,
+            )
+        except (BotoCoreError, ClientError) as e:
+            raise StorageError(f"S3 delete failed for key '{key}': {e}") from e
