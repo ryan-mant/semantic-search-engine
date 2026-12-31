@@ -87,6 +87,18 @@ services:
       AWS_CLOUDWATCH_LOG_GROUP: "${AWS_CLOUDWATCH_LOG_GROUP}"
       AWS_CLOUDWATCH_LOG_STREAM: "${AWS_CLOUDWATCH_LOG_STREAM}"
       AWS_ENDPOINT_URL: "${AWS_ENDPOINT_URL}"
+      SECURITY_JWT_SECRET_KEY: "${SECURITY_JWT_SECRET_KEY:-change-me-in-production-min-32-bytes-secret}"
+      SECURITY_AUTH_ENABLED: "${SECURITY_AUTH_ENABLED:-true}"
+      SECURITY_RATE_LIMIT_REQUESTS: "${SECURITY_RATE_LIMIT_REQUESTS:-60}"
+      SECURITY_RATE_LIMIT_WINDOW_SECONDS: "${SECURITY_RATE_LIMIT_WINDOW_SECONDS:-60}"
+      OTEL_SERVICE_NAME: "${OTEL_SERVICE_NAME:-motor-ingestao-api}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/health/live')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
       mongodb:
         condition: service_healthy
@@ -135,6 +147,8 @@ services:
     build:
       context: .
       dockerfile: worker/Dockerfile
+    ports:
+      - "9100:9100"
     environment:
       MONGO_URI: "${MONGO_URI}"
       MONGO_DATABASE: "${MONGO_DATABASE}"
@@ -149,6 +163,12 @@ services:
       AWS_CLOUDWATCH_LOG_GROUP: "${AWS_CLOUDWATCH_LOG_GROUP}"
       AWS_CLOUDWATCH_LOG_STREAM: "${AWS_CLOUDWATCH_LOG_STREAM}"
       AWS_ENDPOINT_URL: "${AWS_ENDPOINT_URL}"
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:9100/health')\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
     depends_on:
       mongodb:
         condition: service_healthy
