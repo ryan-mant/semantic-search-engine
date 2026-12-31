@@ -1,5 +1,6 @@
 import asyncio
-from typing import Any, Dict, List
+from typing import Any
+
 import chromadb
 
 from src.domain.ports.vector_store import VectorStorePort
@@ -12,7 +13,7 @@ class ChromaVectorStoreAdapter(VectorStorePort):
     ) -> None:
         self._client = client
         self._collection_name = collection_name
-        self._collection = None
+        self._collection: Any = None
 
     def _get_collection(self) -> Any:
         if self._collection is None:
@@ -23,8 +24,8 @@ class ChromaVectorStoreAdapter(VectorStorePort):
         return self._collection
 
     async def search(
-        self, vector: List[float], top_k: int
-    ) -> List[Dict[str, Any]]:
+        self, vector: list[float], top_k: int
+    ) -> list[dict[str, Any]]:
         loop = asyncio.get_running_loop()
         collection = self._get_collection()
         results = await loop.run_in_executor(

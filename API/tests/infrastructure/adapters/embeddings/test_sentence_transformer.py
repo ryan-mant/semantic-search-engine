@@ -1,5 +1,5 @@
 import sys
-from unittest.mock import Mock, MagicMock
+from unittest.mock import MagicMock, Mock
 
 sys.modules["sentence_transformers"] = MagicMock()
 sys.modules["chromadb"] = MagicMock()
@@ -7,7 +7,9 @@ sys.modules["chromadb"] = MagicMock()
 import numpy as np
 import pytest
 
-from src.infrastructure.adapters.embeddings.sentence_transformer import SentenceTransformerEmbeddingAdapter
+from src.infrastructure.adapters.embeddings.sentence_transformer import (
+    SentenceTransformerEmbeddingAdapter,
+)
 
 
 @pytest.mark.asyncio

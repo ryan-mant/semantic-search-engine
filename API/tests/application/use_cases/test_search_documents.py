@@ -1,10 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock
 
+import pytest
+
 from src.application.use_cases.search_documents import SearchDocumentsUseCase
+from src.domain.exceptions import EmptyQueryError, SearchError
 from src.domain.ports.embedding import EmbeddingPort
 from src.domain.ports.vector_store import VectorStorePort
-from src.domain.exceptions import EmptyQueryError, SearchError
 
 
 @pytest.mark.asyncio

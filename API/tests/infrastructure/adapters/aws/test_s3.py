@@ -1,10 +1,11 @@
 from unittest.mock import Mock, patch
+
 import pytest
 from botocore.exceptions import BotoCoreError, ClientError
 
+from src.domain.exceptions import StorageError
 from src.infrastructure.adapters.aws.s3 import S3StorageAdapter
 from src.infrastructure.config.settings import Settings
-from src.domain.exceptions import StorageError
 
 
 def test_s3_adapter_initialization_success() -> None:
@@ -59,7 +60,7 @@ def test_s3_adapter_initialization_missing_bucket() -> None:
 def test_s3_adapter_initialization_failure() -> None:
     settings = Settings()
     settings.aws.s3_bucket = "test-bucket"
-    with patch("boto3.client", side_effect=BotoCoreError()) as mock_client_factory:
+    with patch("boto3.client", side_effect=BotoCoreError()):
         with pytest.raises(StorageError) as exc_info:
             S3StorageAdapter(settings)
         assert "Failed to initialize S3 client" in str(exc_info.value)

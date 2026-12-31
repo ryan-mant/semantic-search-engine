@@ -1,6 +1,6 @@
 import asyncio
 from collections import OrderedDict
-from typing import Any, List, Optional
+from typing import Any
 
 from src.domain.ports.embedding import EmbeddingPort
 
@@ -12,7 +12,7 @@ class SentenceTransformerEmbeddingAdapter(EmbeddingPort):
         self._cache_size = cache_size
         self._cache: OrderedDict[str, list[float]] = OrderedDict()
 
-    def _get_from_cache(self, text: str) -> Optional[list[float]]:
+    def _get_from_cache(self, text: str) -> list[float] | None:
         if text in self._cache:
             self._cache.move_to_end(text)
             return self._cache[text]
@@ -36,7 +36,7 @@ class SentenceTransformerEmbeddingAdapter(EmbeddingPort):
         self._add_to_cache(text, result)
         return result
 
-    async def generate_batch(self, texts: List[str]) -> List[List[float]]:
+    async def generate_batch(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         loop = asyncio.get_running_loop()
@@ -44,7 +44,7 @@ class SentenceTransformerEmbeddingAdapter(EmbeddingPort):
             None, lambda: self._model.encode(texts, batch_size=len(texts), show_progress_bar=False)
         )
         results = []
-        for text, emb in zip(texts, embeddings):
+        for text, emb in zip(texts, embeddings, strict=False):
             emb_list = emb.tolist() if hasattr(emb, "tolist") else list(emb)
             self._add_to_cache(text, emb_list)
             results.append(emb_list)

@@ -1,7 +1,8 @@
-from typing import Any, Dict, List
+from typing import Any
+
+from src.domain.exceptions import DomainError, EmptyQueryError, SearchError
 from src.domain.ports.embedding import EmbeddingPort
 from src.domain.ports.vector_store import VectorStorePort
-from src.domain.exceptions import EmptyQueryError, SearchError, DomainError
 
 
 class SearchDocumentsUseCase:
@@ -14,7 +15,7 @@ class SearchDocumentsUseCase:
         self._embedding_port = embedding_port
         self._vector_store_port = vector_store_port
 
-    async def execute(self, query: str, top_k: int = 5) -> List[Dict[str, Any]]:
+    async def execute(self, query: str, top_k: int = 5) -> list[dict[str, Any]]:
         if not query or not query.strip():
             raise EmptyQueryError("Search query cannot be empty")
 

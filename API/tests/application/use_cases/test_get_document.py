@@ -1,10 +1,11 @@
-import pytest
 from unittest.mock import AsyncMock
+
+import pytest
 
 from src.application.use_cases.get_document import GetDocumentUseCase
 from src.domain.entities.document import Document
-from src.domain.ports.document_repository import DocumentRepository
 from src.domain.exceptions import DocumentNotFoundError
+from src.domain.ports.document_repository import DocumentRepository
 
 
 @pytest.mark.asyncio
