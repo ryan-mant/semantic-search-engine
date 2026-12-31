@@ -46,8 +46,30 @@ class ChromaSettings(BaseSettings):
     collection_name: str = "documents"
 
 
+class SecuritySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='SECURITY_')
+
+    jwt_secret_key: str = "change-me-in-production-min-32-bytes-secret"
+    jwt_algorithm: str = "HS256"
+    jwt_issuer: str = "motor-ingestao-busca"
+    auth_enabled: bool = True
+    rate_limit_requests: int = 60
+    rate_limit_window_seconds: int = 60
+    max_document_chars: int = 200_000
+
+
+class TelemetrySettings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix='OTEL_')
+
+    service_name: str = "motor-ingestao-api"
+    exporter_otlp_endpoint: str | None = None
+    enable_metrics: bool = True
+
+
 class Settings(BaseSettings):
     mongo: MongoSettings = Field(default_factory=MongoSettings)
     aws: AWSSettings = Field(default_factory=AWSSettings)
     kafka: KafkaSettings = Field(default_factory=KafkaSettings)
     chroma: ChromaSettings = Field(default_factory=ChromaSettings)
+    security: SecuritySettings = Field(default_factory=SecuritySettings)
+    telemetry: TelemetrySettings = Field(default_factory=TelemetrySettings)
