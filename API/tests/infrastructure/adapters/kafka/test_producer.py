@@ -1,10 +1,11 @@
-import pytest
-from unittest.mock import Mock, patch
 from datetime import datetime
+from unittest.mock import Mock
 
-from src.infrastructure.adapters.kafka.producer import KafkaEventPublisher
+import pytest
+
 from src.domain.entities.document import Document
 from src.domain.exceptions import EventPublishingError
+from src.infrastructure.adapters.kafka.producer import KafkaEventPublisher
 
 
 def test_serialize_document_success() -> None:
@@ -54,7 +55,26 @@ async def test_publish_document_created_success() -> None:
     assert kwargs["topic"] == "test-topic"
     assert kwargs["key"] == "doc-123"
     assert "hello world" in kwargs["value"]
+    assert "headers" in kwargs
     assert kwargs["callback"] is not None
+
+
+@pytest.mark.asyncio
+async def test_publish_document_created_propagates_traceparent_header() -> None:
+    from opentelemetry.sdk.trace import TracerProvider
+
+    provider = TracerProvider()
+    tracer = provider.get_tracer(__name__)
+    producer_mock = Mock()
+    publisher = KafkaEventPublisher(producer_mock, "test-topic")
+    doc = Document(id="doc-trace", content="hello", metadata={})
+
+    with tracer.start_as_current_span("test-span"):
+        await publisher.publish_document_created(doc)
+
+    _, kwargs = producer_mock.produce.call_args
+    header_keys = [k for k, _ in kwargs["headers"]]
+    assert "traceparent" in header_keys
 
 
 @pytest.mark.asyncio
