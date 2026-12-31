@@ -1,7 +1,7 @@
 # Semantic Search & Ingestion Engine
 
 [![Python Version](https://img.shields.io/badge/python-3.12-blue.svg)](#)
-[![CI](https://github.com/ryan-mant/motor-ingestao-busca/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![CI](https://github.com/ryan-mant/semantic-search-engine/actions/workflows/ci.yml/badge.svg)](https://github.com/ryan-mant/semantic-search-engine/actions/workflows/ci.yml)
 [![Test Coverage](https://img.shields.io/badge/coverage-87%25-brightgreen.svg)](#)
 [![Lint](https://img.shields.io/badge/lint-ruff-261230.svg)](#)
 [![Type Check](https://img.shields.io/badge/types-mypy-blue.svg)](#)
@@ -27,28 +27,31 @@ The end-to-end flow of document ingestion, asynchronous background processing, a
 
 ```mermaid
 graph TD
-    subgraph Client_User ["Client / User"]
+    subgraph Client_User ["Client / Observability"]
         User([User / Client])
+        Prom([Prometheus / OTel Collector])
     end
 
-    subgraph API_Container ["API Container"]
-        FastAPI[FastAPI Router]
+    subgraph API_Container ["API Container (:8000)"]
+        Security["JWT Auth + Scopes + Rate Limiter"]
+        FastAPI["FastAPI Router + /health/ready + /metrics"]
         IngestUC[IngestDocumentUseCase]
         SearchUC[SearchDocumentsUseCase]
-        
+
         S3Adapter[S3StorageAdapter]
         MongoRep_API[MongoDB Repository]
-        KafkaPublisher[KafkaEventPublisher]
+        KafkaPublisher["KafkaEventPublisher (+ traceparent)"]
         ST_API[SentenceTransformer Adapter]
         ChromaStore_API[ChromaDB Adapter]
     end
 
     subgraph Messaging ["Apache Kafka"]
-        Kafka[Kafka Broker]
+        Kafka["Topic: document-events"]
+        DLQ["DLQ: document-events-dlq"]
     end
 
-    subgraph Worker_Container ["Worker Container"]
-        Consumer[Kafka Consumer]
+    subgraph Worker_Container ["Worker Container (:9100)"]
+        Consumer["Kafka Consumer (+ extract traceparent + /metrics)"]
         MongoRep_Worker[MongoDB Repository]
         ST_Worker[SentenceTransformer Adapter]
         ChromaStore_Worker[ChromaDB Adapter]
@@ -61,33 +64,32 @@ graph TD
     end
 
     %% Flows
-    User -->|"1. POST /documents/ingest"| FastAPI
+    User -->|"1. Request + Bearer JWT"| Security
+    Security -->|"Authorized"| FastAPI
     FastAPI -->|"Executes"| IngestUC
-    IngestUC -->|"2. Upload Stream"| S3Adapter
-    S3Adapter -->|"Upload"| S3
-    IngestUC -->|"3. Save Document - Status: PENDING"| MongoRep_API
-    MongoRep_API -->|"Save"| Mongo
-    IngestUC -->|"4. Publish Event"| KafkaPublisher
+    IngestUC -->|"2. Upload Stream (compensate delete on fail)"| S3Adapter
+    S3Adapter -->|"Upload / Delete"| S3
+    IngestUC -->|"3. Save PENDING (or FAILED if Kafka fails)"| MongoRep_API
+    MongoRep_API -->|"Save / Update"| Mongo
+    IngestUC -->|"4. Publish Event + traceparent"| KafkaPublisher
     KafkaPublisher -->|"Publish"| Kafka
     FastAPI -->|"5. HTTP 201 Created"| User
 
-    Kafka -->|"6. Batch Consume Events"| Consumer
+    Kafka -->|"6. Batch Consume + Exp. Backoff"| Consumer
+    Consumer -->|"Poison Pill"| DLQ
     Consumer -->|"7. Batch Generate Vectors"| ST_Worker
     Consumer -->|"8. Batch Index Vectors"| ChromaStore_Worker
     ChromaStore_Worker -->|"Upsert Batch"| Chroma
-    Consumer -->|"9. Update Status: INDEXED"| MongoRep_Worker
+    Consumer -->|"9. Bulk Update Status: INDEXED"| MongoRep_Worker
     MongoRep_Worker -->|"Update Status"| Mongo
 
-    User -->|"10. GET /documents/search"| FastAPI
-    FastAPI -->|"Executes"| SearchUC
-    SearchUC -->|"11. Generate Vector / Check LRU Cache"| ST_API
-    SearchUC -->|"12. Query Similar Vectors"| ChromaStore_API
-    ChromaStore_API -->|"Search Cosine Space"| Chroma
-    FastAPI -->|"13. Return Matches - Score and Distance"| User
+    FastAPI -->|"10. Search / Get Document"| SearchUC
+    SearchUC -->|"11. Embedding / LRU Cache"| ST_API
+    SearchUC -->|"12. Query Cosine Space"| ChromaStore_API
+    ChromaStore_API -->|"Search"| Chroma
 
-    User -->|"14. GET /documents/:id"| FastAPI
-    FastAPI -->|"15. Fetch Metadata and Status"| MongoRep_API
-    FastAPI -->|"16. Return Document Details"| User
+    Prom -->|"Scrape :8000/metrics"| FastAPI
+    Prom -->|"Scrape :9100/metrics + lag"| Consumer
 ```
 
 ### 📦 Monorepo & Hexagonal Layer Structure
