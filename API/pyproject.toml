@@ -19,7 +19,12 @@ dependencies = [
     "botocore (>=1.43.37,<2.0.0)",
     "pymongo (>=4.17.0,<5.0.0)",
     "sentence-transformers (>=5.6.0,<6.0.0)",
-    "chromadb (>=1.5.9,<2.0.0)"
+    "chromadb (>=1.5.9,<2.0.0)",
+    "pyjwt (>=2.9.0,<3.0.0)",
+    "prometheus-client (>=0.21.0,<1.0.0)",
+    "opentelemetry-api (>=1.30.0,<2.0.0)",
+    "opentelemetry-sdk (>=1.30.0,<2.0.0)",
+    "opentelemetry-instrumentation-fastapi (>=0.51b0,<1.0.0)"
 ]
 
 [tool.poetry]
@@ -36,5 +41,25 @@ dev = [
     "isort (>=8.0.1,<9.0.0)",
     "pytest-asyncio (>=1.4.0,<2.0.0)",
     "pytest-cov (>=7.1.0,<8.0.0)",
-    "httpx (>=0.28.1,<0.29.0)"
+    "httpx (>=0.28.1,<0.29.0)",
+    "ruff (>=0.9.0)",
+    "mypy (>=1.14.0)"
 ]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "E501"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["E402"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+mypy_path = "."
+ignore_missing_imports = true
+warn_unused_ignores = true
