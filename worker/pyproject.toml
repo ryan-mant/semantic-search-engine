@@ -13,22 +13,47 @@ dependencies = [
     "sentence-transformers (>=5.6.0,<6.0.0)",
     "chromadb (>=1.5.9,<2.0.0)",
     "motor (>=3.7.1,<4.0.0)",
-    "pymongo (>=4.17.0,<5.0.0)"
+    "pymongo (>=4.17.0,<5.0.0)",
+    "prometheus-client (>=0.21.0,<1.0.0)",
+    "opentelemetry-api (>=1.30.0,<2.0.0)",
+    "opentelemetry-sdk (>=1.30.0,<2.0.0)"
 ]
 
 [tool.poetry]
-packages = [{include = "src", from = "../API"}]
+packages = [{include = "src"}]
 
 [dependency-groups]
 dev = [
     "pytest (>=9.1.1,<10.0.0)",
-    "pytest-asyncio (>=1.4.0,<2.0.0)"
+    "pytest-asyncio (>=1.4.0,<2.0.0)",
+    "pytest-cov (>=7.1.0,<8.0.0)",
+    "ruff (>=0.9.0)",
+    "mypy (>=1.14.0)",
+    "testcontainers (>=4.9.0,<5.0.0)"
 ]
 
 [tool.pytest.ini_options]
 pythonpath = [
   "."
 ]
+markers = [
+    "integration: end-to-end tests using Testcontainers (requires Docker)"
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["B008", "E501"]
+
+[tool.mypy]
+python_version = "3.12"
+explicit_package_bases = true
+mypy_path = "."
+ignore_missing_imports = true
+warn_unused_ignores = true
 
 [build-system]
 requires = ["poetry-core>=2.0.0,<3.0.0"]
