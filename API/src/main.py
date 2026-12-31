@@ -1,13 +1,18 @@
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import AsyncIterator
 
 from confluent_kafka import Producer
 from fastapi import FastAPI
 from motor.motor_asyncio import AsyncIOMotorClient
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
 
 from src.infrastructure.adapters.fastapi.routes import router
+from src.infrastructure.adapters.logging.stdout_logger import StdoutJsonLogger
 from src.infrastructure.config.settings import Settings
-
+from src.infrastructure.observability import (
+    PrometheusMetricsMiddleware,
+    configure_telemetry,
+)
 
 settings = Settings()
 
@@ -28,7 +33,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     from sentence_transformers import SentenceTransformer
 
     mongo_uri = _build_mongo_uri(settings)
-    mongo_client = AsyncIOMotorClient(mongo_uri)
+    mongo_client: AsyncIOMotorClient = AsyncIOMotorClient(mongo_uri)
     app.state.db = mongo_client[settings.mongo.database]
     app.state.kafka_producer = Producer(
         {
@@ -45,6 +50,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         }
     )
     app.state.settings = settings
+    app.state.logger = StdoutJsonLogger(service_name=settings.telemetry.service_name)
+    configure_telemetry(settings)
 
     app.state.chroma_client = chromadb.HttpClient(
         host=settings.chroma.host,
@@ -60,11 +67,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mongo_client.close()
 
 
+configure_telemetry(settings)
+
 app = FastAPI(
     title="Document Ingestion & Semantic Search API",
     description="API for document ingestion and semantic search.",
     version="0.1.0",
     lifespan=lifespan,
 )
+app.state.logger = StdoutJsonLogger(service_name=settings.telemetry.service_name)
+
+if settings.telemetry.enable_metrics:
+    app.add_middleware(PrometheusMetricsMiddleware)
 
 app.include_router(router)
+FastAPIInstrumentor.instrument_app(app)
