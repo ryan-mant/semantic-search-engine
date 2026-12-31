@@ -1,36 +1,46 @@
 import sys
-from unittest.mock import Mock, AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 sys.modules["sentence_transformers"] = MagicMock()
 sys.modules["chromadb"] = MagicMock()
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-import pytest
 
-from src.infrastructure.adapters.fastapi.routes import (
-    router,
-    get_settings,
-    get_mongo_db,
-    get_kafka_producer,
-    get_document_repository,
-    get_event_publisher,
-    get_storage_port,
-    get_ingest_use_case,
-    get_get_document_use_case,
-    get_embedding_port,
-    get_vector_store_port,
-    DocumentResponse,
-    SearchResultResponse,
-)
-from src.application.use_cases.ingest_document import IngestDocumentUseCase
 from src.application.use_cases.get_document import GetDocumentUseCase
+from src.application.use_cases.ingest_document import IngestDocumentUseCase
 from src.domain.entities.document import Document
+from src.domain.exceptions import DocumentIngestionError, DocumentNotFoundError
 from src.domain.ports.embedding import EmbeddingPort
 from src.domain.ports.vector_store import VectorStorePort
-from src.domain.exceptions import DocumentIngestionError, DocumentNotFoundError
+from src.infrastructure.adapters.fastapi.routes import (
+    get_document_repository,
+    get_embedding_port,
+    get_event_publisher,
+    get_get_document_use_case,
+    get_ingest_use_case,
+    get_kafka_producer,
+    get_mongo_db,
+    get_settings,
+    get_storage_port,
+    get_vector_store_port,
+    router,
+)
+from src.infrastructure.adapters.fastapi.security import create_access_token
 from src.infrastructure.config.settings import Settings
+
+
+def _auth_headers(settings: Settings, scopes: list[str] | None = None) -> dict[str, str]:
+    token = create_access_token(
+        subject="test-user",
+        scopes=scopes or ["documents:write", "documents:read"],
+        secret_key=settings.security.jwt_secret_key,
+        algorithm=settings.security.jwt_algorithm,
+        issuer=settings.security.jwt_issuer,
+    )
+    return {"Authorization": f"Bearer {token}"}
 
 
 def _create_test_app() -> FastAPI:
@@ -41,6 +51,7 @@ def _create_test_app() -> FastAPI:
     app.state.kafka_producer = MagicMock()
     app.state.embedding_model = MagicMock()
     app.state.chroma_client = MagicMock()
+    app.state.storage_adapter = MagicMock()
     return app
 
 
@@ -87,7 +98,7 @@ def test_ingest_document_route_success() -> None:
     app = _create_test_app()
 
     mock_use_case = AsyncMock(spec=IngestDocumentUseCase)
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
     mock_use_case.execute.return_value = Document(
         id="doc-123",
         content="test content",
@@ -104,6 +115,7 @@ def test_ingest_document_route_success() -> None:
     response = client.post(
         "/documents/ingest",
         json={"content": "test content", "metadata": {"key": "val"}},
+        headers=_auth_headers(app.state.settings),
     )
 
     assert response.status_code == 201
@@ -130,11 +142,12 @@ def test_ingest_document_route_ingestion_error() -> None:
     client = TestClient(app)
     response = client.post(
         "/documents/ingest",
-        json={"content": "test content", "metadata": {}}
+        json={"content": "test content", "metadata": {}},
+        headers=_auth_headers(app.state.settings),
     )
 
     assert response.status_code == 500
-    assert response.json()["detail"] == "failed"
+    assert response.json()["detail"] == "Document ingestion failed"
 
 
 def test_ingest_document_route_value_error() -> None:
@@ -150,7 +163,8 @@ def test_ingest_document_route_value_error() -> None:
     client = TestClient(app)
     response = client.post(
         "/documents/ingest",
-        json={"content": "test content", "metadata": {}}
+        json={"content": "test content", "metadata": {}},
+        headers=_auth_headers(app.state.settings),
     )
 
     assert response.status_code == 400
@@ -177,7 +191,10 @@ def test_search_documents_route_success() -> None:
     app.dependency_overrides[get_vector_store_port] = lambda: mock_vector_store
 
     client = TestClient(app)
-    response = client.get("/documents/search?q=test&limit=10")
+    response = client.get(
+        "/documents/search?q=test&limit=10",
+        headers=_auth_headers(app.state.settings),
+    )
 
     assert response.status_code == 200
     data = response.json()
@@ -195,7 +212,10 @@ def test_search_documents_route_empty_query() -> None:
     app = _create_test_app()
 
     client = TestClient(app)
-    response = client.get("/documents/search?q= ")
+    response = client.get(
+        "/documents/search?q= ",
+        headers=_auth_headers(app.state.settings),
+    )
     assert response.status_code == 400
     assert "Search query cannot be empty" in response.json()["detail"]
 
@@ -209,16 +229,20 @@ def test_search_documents_route_exception() -> None:
     app.dependency_overrides[get_embedding_port] = lambda: mock_embedding
 
     client = TestClient(app)
-    response = client.get("/documents/search?q=test")
+    response = client.get(
+        "/documents/search?q=test",
+        headers=_auth_headers(app.state.settings),
+    )
     assert response.status_code == 500
-    assert "Semantic search failed" in response.json()["detail"]
+    assert response.json()["detail"] == "Internal search error"
+    assert "Model error" not in response.json()["detail"]
 
 
 def test_get_document_route_success() -> None:
     app = _create_test_app()
 
     mock_use_case = AsyncMock(spec=GetDocumentUseCase)
-    created_at = datetime.now(timezone.utc)
+    created_at = datetime.now(UTC)
     mock_use_case.execute.return_value = Document(
         id="doc-999",
         content="some document",
@@ -232,7 +256,10 @@ def test_get_document_route_success() -> None:
     )
 
     client = TestClient(app)
-    response = client.get("/documents/doc-999")
+    response = client.get(
+        "/documents/doc-999",
+        headers=_auth_headers(app.state.settings),
+    )
 
     assert response.status_code == 200
     data = response.json()
@@ -254,8 +281,61 @@ def test_get_document_route_not_found() -> None:
     )
 
     client = TestClient(app)
-    response = client.get("/documents/non-existent")
+    response = client.get(
+        "/documents/non-existent",
+        headers=_auth_headers(app.state.settings),
+    )
 
     assert response.status_code == 404
     assert "Document not found" in response.json()["detail"]
+
+
+def test_ingest_document_payload_too_large() -> None:
+    app = _create_test_app()
+    app.state.settings.security.max_document_chars = 10
+
+    client = TestClient(app)
+    response = client.post(
+        "/documents/ingest",
+        json={"content": "x" * 11, "metadata": {}},
+        headers=_auth_headers(app.state.settings),
+    )
+    assert response.status_code == 413
+
+
+def test_health_live_and_ready_ok() -> None:
+    app = _create_test_app()
+    app.state.db.command = AsyncMock(return_value={"ok": 1})
+    app.state.kafka_producer.list_topics = Mock(return_value=MagicMock())
+    app.state.chroma_client.heartbeat = Mock(return_value=123)
+
+    client = TestClient(app)
+    assert client.get("/health/live").status_code == 200
+
+    ready = client.get("/health/ready")
+    assert ready.status_code == 200
+    assert ready.json() == {
+        "status": "ready",
+        "dependencies": {
+            "mongodb": "ok",
+            "kafka": "ok",
+            "chromadb": "ok",
+        },
+    }
+
+
+def test_health_ready_degraded_returns_503() -> None:
+    app = _create_test_app()
+    app.state.db.command = AsyncMock(side_effect=RuntimeError("mongo down"))
+    app.state.kafka_producer.list_topics = Mock(return_value=MagicMock())
+    app.state.chroma_client.heartbeat = Mock(return_value=123)
+
+    client = TestClient(app)
+    ready = client.get("/health/ready")
+    assert ready.status_code == 503
+    body = ready.json()
+    assert body["status"] == "degraded"
+    assert body["dependencies"]["mongodb"] == "unavailable"
+    assert body["dependencies"]["kafka"] == "ok"
+    assert body["dependencies"]["chromadb"] == "ok"
 
