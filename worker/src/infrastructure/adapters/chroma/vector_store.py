@@ -1,5 +1,6 @@
 import asyncio
-from typing import Any, Dict, List
+from typing import Any
+
 import chromadb
 
 from src.domain.ports.vector_store import VectorStorePort
@@ -12,7 +13,7 @@ class ChromaVectorStoreAdapter(VectorStorePort):
     ) -> None:
         self._client = client
         self._collection_name = collection_name
-        self._collection = None
+        self._collection: Any = None
 
     def _get_collection(self) -> Any:
         if self._collection is None:
@@ -23,12 +24,12 @@ class ChromaVectorStoreAdapter(VectorStorePort):
         return self._collection
 
     async def upsert(
-        self, doc_id: str, vector: List[float], metadata: Dict[str, Any]
+        self, doc_id: str, vector: list[float], metadata: dict[str, Any]
     ) -> None:
         await self.upsert_batch([doc_id], [vector], [metadata])
 
     async def upsert_batch(
-        self, doc_ids: List[str], vectors: List[List[float]], metadatas: List[Dict[str, Any]]
+        self, doc_ids: list[str], vectors: list[list[float]], metadatas: list[dict[str, Any]]
     ) -> None:
         if not doc_ids:
             return

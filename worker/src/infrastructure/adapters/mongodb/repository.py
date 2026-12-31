@@ -1,5 +1,5 @@
-from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from datetime import UTC, datetime
+from typing import Any
 
 from bson import ObjectId
 from motor.motor_asyncio import AsyncIOMotorDatabase
@@ -35,7 +35,7 @@ class MongoDocumentRepository(DocumentRepository):
         except PyMongoError as e:
             raise DatabaseConnectionError(f"MongoDB write operation failed: {e}") from e
 
-    async def get_by_id(self, document_id: str) -> Optional[Document]:
+    async def get_by_id(self, document_id: str) -> Document | None:
         try:
             query = {"_id": ObjectId(document_id) if ObjectId.is_valid(document_id) else document_id}
             doc = await self._collection.find_one(query)
@@ -46,7 +46,7 @@ class MongoDocumentRepository(DocumentRepository):
                 content=doc.get("content", ""),
                 metadata=doc.get("metadata", {}),
                 status=doc.get("status", "INDEXED"),
-                created_at=doc.get("created_at") or datetime.now(timezone.utc),
+                created_at=doc.get("created_at") or datetime.now(UTC),
             )
         except (ConnectionFailure, ServerSelectionTimeoutError) as e:
             raise DatabaseConnectionError(f"Database connection or timeout failure: {e}") from e
@@ -54,11 +54,11 @@ class MongoDocumentRepository(DocumentRepository):
             raise DatabaseConnectionError(f"MongoDB read operation failed: {e}") from e
 
     async def update_status(
-        self, document_id: str, status: str, error: Optional[str] = None
+        self, document_id: str, status: str, error: str | None = None
     ) -> None:
         try:
             query = {"_id": ObjectId(document_id) if ObjectId.is_valid(document_id) else document_id}
-            update_data: Dict[str, Any] = {"status": status}
+            update_data: dict[str, Any] = {"status": status}
             if error:
                 update_data["error"] = error
             await self._collection.update_one(query, {"$set": update_data})

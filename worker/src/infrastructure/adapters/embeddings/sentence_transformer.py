@@ -1,5 +1,5 @@
 import asyncio
-from typing import Any, List
+from typing import Any
 
 from src.domain.ports.embedding import EmbeddingPort
 
@@ -13,7 +13,7 @@ class SentenceTransformerEmbeddingAdapter(EmbeddingPort):
         results = await self.generate_batch([text])
         return results[0]
 
-    async def generate_batch(self, texts: List[str]) -> List[List[float]]:
+    async def generate_batch(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
         loop = asyncio.get_running_loop()
