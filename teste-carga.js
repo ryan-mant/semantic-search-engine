@@ -40,6 +40,10 @@ const queries = [
 
 export default function () {
     const url = 'http://localhost:8000';
+    const token = __ENV.JWT_TOKEN || '';
+    const authHeaders = token
+        ? { Authorization: `Bearer ${token}` }
+        : {};
     
     // Choose randomly between Ingestion (60%) and Search (40%)
     if (Math.random() < 0.6) {
@@ -56,6 +60,7 @@ export default function () {
         const params = {
             headers: {
                 'Content-Type': 'application/json',
+                ...authHeaders,
             },
         };
         
@@ -69,7 +74,9 @@ export default function () {
     } else {
         // --- SEMANTIC SEARCH ---
         const query = queries[Math.floor(Math.random() * queries.length)];
-        const res = http.get(`${url}/documents/search?q=${encodeURIComponent(query)}`);
+        const res = http.get(`${url}/documents/search?q=${encodeURIComponent(query)}`, {
+            headers: authHeaders,
+        });
         searchDuration.add(res.timings.duration);
         
         check(res, {

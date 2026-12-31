@@ -1,8 +1,10 @@
 # Semantic Search & Ingestion Engine
 
 [![Python Version](https://img.shields.io/badge/python-3.12-blue.svg)](#)
-[![Test Coverage](https://img.shields.io/badge/coverage-92%25-brightgreen.svg)](#)
-[![Code Style](https://img.shields.io/badge/code%20style-black-000000.svg)](#)
+[![CI](https://github.com/ryan-mant/motor-ingestao-busca/actions/workflows/ci.yml/badge.svg)](.github/workflows/ci.yml)
+[![Test Coverage](https://img.shields.io/badge/coverage-87%25-brightgreen.svg)](#)
+[![Lint](https://img.shields.io/badge/lint-ruff-261230.svg)](#)
+[![Type Check](https://img.shields.io/badge/types-mypy-blue.svg)](#)
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](#)
 
 An enterprise-grade, asynchronous document ingestion and semantic search engine built using Python, FastAPI, Apache Kafka, MongoDB, and AWS services, following the **Hexagonal Architecture (Ports & Adapters)** design pattern.
@@ -157,28 +159,33 @@ docker compose logs worker
 
 ## 📡 API Usage Guide
 
-### 1. Health Check
-Verify the API is running correctly.
+### 0. Authentication (JWT Bearer)
+All document endpoints (`/documents/*`) require a valid JWT Bearer token with the appropriate scope (`documents:write` for ingestion, `documents:read` for search and retrieval) and are protected by a bounded sliding-window rate limiter (`429 Too Many Requests` with `Retry-After`).
 
-* **URL**: `/`
-* **Method**: `GET`
-* **Curl Command**:
-  ```bash
-  curl -X GET http://localhost:8000/
-  ```
-* **Response (200 OK)**:
-  ```json
-  {
-    "status": "ok"
-  }
-  ```
+Generate a local development token:
+```bash
+TOKEN=$(API/.venv/bin/python -c "from datetime import datetime, timedelta, timezone; import jwt; now=datetime.now(timezone.utc); print(jwt.encode({'sub':'dev-user','scopes':['documents:write','documents:read'],'iss':'motor-ingestao-busca','iat':now,'exp':now+timedelta(hours=1)}, 'change-me-in-production-min-32-bytes-secret', algorithm='HS256'))")
+```
+
+### 1. Health Checks & Observability
+Verify the API and Worker health and Prometheus metrics:
+
+* **API Liveness**: `GET /health/live` → `{"status": "alive"}`
+* **API Readiness** (verifies MongoDB, Kafka, and ChromaDB): `GET /health/ready` → `200 OK` (`ready`) or `503 Service Unavailable` (`degraded`)
+* **API Prometheus Metrics**: `GET /metrics` (`api_http_requests_total`, `api_http_request_duration_seconds`)
+* **Worker Health & Metrics** (`:9100`): `GET http://localhost:9100/health` and `GET http://localhost:9100/metrics` (`worker_batches_total`, `worker_documents_indexed_total`, `worker_dlq_messages_total`, `worker_kafka_consumer_lag`)
+
+```bash
+curl -s http://localhost:8000/health/ready
+curl -s http://localhost:9100/health
+```
 
 ### 2. Ingest Document
-Submits a document to be uploaded raw to S3 and queued in Kafka for async batch vectorization, metadata storage, and vector indexing.
+Submits a document to be uploaded raw to S3 and queued in Kafka (propagating W3C `traceparent` headers) for async batch vectorization, metadata storage, and vector indexing.
 
 * **URL**: `/documents/ingest`
 * **Method**: `POST`
-* **Request Header**: `Content-Type: application/json`
+* **Request Headers**: `Authorization: Bearer <token>`, `Content-Type: application/json`
 * **Request Body**:
   ```json
   {
@@ -193,6 +200,7 @@ Submits a document to be uploaded raw to S3 and queued in Kafka for async batch 
 * **Curl Command**:
   ```bash
   curl -X POST http://localhost:8000/documents/ingest \
+    -H "Authorization: Bearer $TOKEN" \
     -H "Content-Type: application/json" \
     -d '{"content": "The company policy requires all employees to submit their monthly expense reports by the last Friday of each month.", "metadata": {"user_id": "123", "category": "finance", "author": "John Doe"}}'
   ```
@@ -213,13 +221,14 @@ Submits a document to be uploaded raw to S3 and queued in Kafka for async batch 
   ```
 
 ### 3. Get Document by ID
-Check the processing status (`PENDING` or `INDEXED`) and metadata of an ingested document.
+Check the processing status (`PENDING`, `INDEXED`, or `FAILED`) and metadata of an ingested document.
 
 * **URL**: `/documents/{id}`
 * **Method**: `GET`
 * **Curl Command**:
   ```bash
-  curl -X GET http://localhost:8000/documents/e0bfa934-8b64-4bf8-b99b-3ee9c27ee98d
+  curl -X GET http://localhost:8000/documents/e0bfa934-8b64-4bf8-b99b-3ee9c27ee98d \
+    -H "Authorization: Bearer $TOKEN"
   ```
 * **Response (200 OK)**:
   ```json
@@ -247,7 +256,8 @@ Search for similar documents using natural language. The API checks an in-memory
   * `limit` *(integer, optional, default: 5, min: 1, max: 100)*: Number of top results to return.
 * **Curl Command**:
   ```bash
-  curl -X GET "http://localhost:8000/documents/search?q=expense%20deadline&limit=5"
+  curl -X GET "http://localhost:8000/documents/search?q=expense%20deadline&limit=5" \
+    -H "Authorization: Bearer $TOKEN"
   ```
 * **Response (200 OK)**:
   ```json
@@ -287,14 +297,23 @@ docker compose run --rm api-test
 docker compose run --rm worker-test
 ```
 
-Alternatively, if you want to run tests locally with Poetry:
+Alternatively, if you want to run lint, type-checks, unit tests, and Testcontainers integration tests locally with Poetry:
 ```bash
-# Inside API/ directory
-cd API && poetry install && poetry run pytest
+# API: lint, type-check & unit tests with coverage
+cd API && poetry install --with dev && poetry run ruff check src tests && poetry run mypy src && poetry run pytest --cov=src --cov-fail-under=85
 
-# Inside worker/ directory
-cd worker && poetry install && poetry run pytest
+# Worker: lint, type-check & unit tests
+cd worker && poetry install --with dev && poetry run ruff check main.py src tests && poetry run mypy main.py src && poetry run pytest -m "not integration"
+
+# Worker: real end-to-end integration test with Testcontainers (Kafka + MongoDB + ChromaDB)
+cd worker && poetry run pytest -m integration -v
 ```
+
+### 📐 Architecture Decision Records (ADRs)
+Key design trade-offs are documented in [`docs/adr/`](./docs/adr):
+- [ADR-001: Hexagonal Architecture & Kafka Decoupling](./docs/adr/001-hexagonal-architecture-and-kafka-decoupling.md)
+- [ADR-002: Ingestion Consistency — Compensation vs. Transactional Outbox](./docs/adr/002-ingestion-consistency-compensation-vs-outbox.md)
+- [ADR-003: Distributed Observability (Stdout JSON + OpenTelemetry + Prometheus)](./docs/adr/003-distributed-observability-otel-stdout-prometheus.md)
 
 ---
 
@@ -331,11 +350,13 @@ To validate the high-throughput capabilities and check the decoupling under stre
 
 ### 🏃 Running Load Tests
 
-To run the load test locally, make sure the services are running (`docker compose up -d`) and k6 is installed:
+To run the load test locally, make sure the services are running (`docker compose up -d`), k6 is installed, and pass a `JWT_TOKEN`:
 
 ```bash
-k6 run teste-carga.js
+k6 run -e JWT_TOKEN="$TOKEN" teste-carga.js
 ```
+
+> **Post-Hardening Benchmark (with JWT Auth + OpenTelemetry + Prometheus active, 2.0 CPUs / 1 GB RAM):** `3,620` requests in 30s (**`120.60 req/s`**), **`0.00%` error rate**, `p50: 541.65 ms`, **`p95: 906.59 ms`**, **`p99: 1.01 s`**.
 
 ### 📉 Resource Limits & Scaling Analysis (Realistic Production Simulation)
 
