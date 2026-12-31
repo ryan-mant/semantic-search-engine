@@ -1,10 +1,11 @@
-import pytest
 from unittest.mock import Mock, patch
+
+import pytest
 from botocore.exceptions import BotoCoreError, ClientError
 
+from src.domain.exceptions import LoggingError
 from src.infrastructure.adapters.aws.cloudwatch import CloudWatchLoggerAdapter
 from src.infrastructure.config.settings import Settings
-from src.domain.exceptions import LoggingError
 
 
 def test_cloudwatch_adapter_missing_config() -> None:
@@ -165,3 +166,30 @@ def test_cloudwatch_adapter_put_log_events_failure() -> None:
         with pytest.raises(LoggingError) as exc_info:
             adapter.info("fail log")
         assert "CloudWatch logging failed" in str(exc_info.value)
+
+
+def test_cloudwatch_adapter_background_worker_non_blocking() -> None:
+    settings = Settings()
+    settings.aws.cloudwatch_log_group = "my-group"
+    settings.aws.cloudwatch_log_stream = "my-stream"
+
+    mock_cw_client = Mock()
+    mock_cw_client.exceptions.ResourceAlreadyExistsException = Exception
+    mock_cw_client.exceptions.InvalidSequenceTokenException = Exception
+    mock_cw_client.describe_log_streams.return_value = {}
+    mock_cw_client.put_log_events.return_value = {"nextSequenceToken": "token-bg"}
+
+    with patch("boto3.client", return_value=mock_cw_client):
+        adapter = CloudWatchLoggerAdapter(settings, background_worker=True)
+        adapter.info("bg event 1")
+        adapter.warning("bg event 2")
+        adapter.close(timeout=2.0)
+
+        assert mock_cw_client.put_log_events.called
+        sent_messages = [
+            ev["message"]
+            for call in mock_cw_client.put_log_events.call_args_list
+            for ev in call.kwargs["logEvents"]
+        ]
+        assert any("bg event 1" in m for m in sent_messages)
+        assert any("bg event 2" in m for m in sent_messages)
