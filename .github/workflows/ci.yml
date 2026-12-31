@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  api-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: API
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Cache API virtualenv
+        uses: actions/cache@v4
+        id: cache-api-venv
+        with:
+          path: API/.venv
+          key: api-venv-${{ runner.os }}-${{ hashFiles('API/pyproject.toml', 'API/poetry.lock') }}
+
+      - name: Install dependencies
+        if: steps.cache-api-venv.outputs.cache-hit != 'true'
+        run: poetry install --no-root --with dev
+
+      - name: Lint with Ruff
+        run: poetry run ruff check src tests
+
+      - name: Type-check with Mypy
+        run: poetry run mypy src
+
+      - name: Run unit tests with coverage
+        run: poetry run pytest --cov=src --cov-fail-under=85 -q
+
+  worker-quality:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Cache Worker virtualenv
+        uses: actions/cache@v4
+        id: cache-worker-venv
+        with:
+          path: worker/.venv
+          key: worker-venv-${{ runner.os }}-${{ hashFiles('worker/pyproject.toml', 'worker/poetry.lock') }}
+
+      - name: Install dependencies
+        if: steps.cache-worker-venv.outputs.cache-hit != 'true'
+        run: poetry install --no-root --with dev
+
+      - name: Lint with Ruff
+        run: poetry run ruff check main.py src tests
+
+      - name: Type-check with Mypy
+        run: poetry run mypy main.py src
+
+      - name: Run unit tests
+        run: poetry run pytest -m "not integration" -q
+
+  worker-integration:
+    runs-on: ubuntu-latest
+    needs: [worker-quality]
+    if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Poetry
+        uses: snok/install-poetry@v1
+        with:
+          virtualenvs-create: true
+          virtualenvs-in-project: true
+
+      - name: Install dependencies
+        run: poetry install --no-root --with dev
+
+      - name: Run Testcontainers integration tests
+        run: poetry run pytest -m integration -v
+
+  docker-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose configuration
+        run: |
+          cp .env.example .env
+          docker compose config -q
